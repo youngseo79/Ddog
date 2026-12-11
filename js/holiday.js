@@ -1,9 +1,10 @@
 // =============================================
 // holiday.js — 공휴일 수동 등록 (Supabase: ddog_holidays)
 // - 계정당 1행: { user_id, year, items:[{date,name,days}] }
+//   · items에 작년·올해·내년(올해 ±1년) 3년치 날짜를 함께 보관 (year 칸 = 저장 시점의 올해)
 // - 일반/업무 모드 공유 (TABLE_NAME과 무관한 별도 테이블)
 // - 올해 목록이 비어 있으면(미등록) 1월 1일부터 앱을 열 때마다 등록 모달 표시
-// - 해가 바뀌면 지난해 목록은 무시 → 새로 등록하면 덮어써짐
+// - 해가 바뀌어 범위(올해 ±1년)를 벗어난 연도는 표시하지 않고, 다음 저장 때 정리됨
 // - 달력/주간 카드/상단 날짜 라벨에 빨간색만 적용 (이름은 표시하지 않음)
 // =============================================
 
@@ -32,6 +33,16 @@ let _holidayWaitTimer = null;
 
 // ── 날짜 유틸 ──
 function _hdCurYear() { return new Date().getFullYear(); }
+
+// 관리 대상 연도: 올해 기준 작년·올해·내년
+function _hdYears() { const y = _hdCurYear(); return [y - 1, y, y + 1]; }
+
+// 날짜 문자열이 관리 범위(올해 ±1년) 안인지
+function _hdInRange(dateStr) {
+  const y = parseInt(String(dateStr).slice(0, 4), 10);
+  const c = _hdCurYear();
+  return y >= c - 1 && y <= c + 1;
+}
 
 function _hdValidDate(s) {
   return typeof s === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s) && !isNaN(new Date(s + 'T00:00:00'));
@@ -65,18 +76,17 @@ function isHolidayDate(dateStr) {
 
 // 올해 공휴일이 1개 이상 등록되어 있는지
 function _hdIsRegistered() {
-  return _holidayYear === _hdCurYear() && _holidayItems.length > 0;
+  const pre = _hdCurYear() + '-';
+  return _holidayItems.some(it => it.date.startsWith(pre));
 }
 
-// ── 상태 적용 (올해 것만 사용, 지난해 것은 무시) ──
+// ── 상태 적용 (올해 ±1년 범위의 날짜만 사용, 범위 밖은 무시) ──
+// year 인자는 기존 호출 형태 유지용 (판정은 각 항목의 날짜 기준)
 function _hdApplyState(year, items) {
-  if (year === _hdCurYear() && Array.isArray(items)) {
-    _holidayYear  = year;
-    _holidayItems = items.filter(it => it && _hdValidDate(it.date));
-  } else {
-    _holidayYear  = _hdCurYear();
-    _holidayItems = [];
-  }
+  _holidayYear  = _hdCurYear();
+  _holidayItems = Array.isArray(items)
+    ? items.filter(it => it && _hdValidDate(it.date) && _hdInRange(it.date))
+    : [];
   _holidaySet = _hdBuildSet(_holidayItems);
 }
 
@@ -213,26 +223,60 @@ function _hdSetDateBtn(btn, v) {
 }
 
 // PC: pcPickDate (index-pc.html) / 모바일: openCustomDatePicker (storage.js)
-// 값이 있으면 그 달부터 열고 강조, 없으면 이번 달부터 (강조 없음)
-function _hdPickDate(cur, onSelect) {
+// 값이 있으면 그 달부터 열고 강조, 없으면 선택한 연도의 '이번 달'부터 (강조 없음)
+function _hdPickDate(cur, year, onSelect) {
   const init = _hdValidDate(cur) ? cur : null;
+  const now = new Date();
+  const start = `${year}-${String(now.getMonth() + 1).padStart(2, '0')}-01`;
   const isPcLayout = document.body.classList.contains('pc-layout');
   if (isPcLayout && typeof pcPickDate === 'function') {
-    pcPickDate(null, false, init || toLocalDateStr(new Date()), onSelect, { backdrop: true, noHighlight: !init });
+    pcPickDate(null, false, init || start, onSelect, { backdrop: true, noHighlight: !init });
   } else if (typeof openCustomDatePicker === 'function') {
-    openCustomDatePicker(onSelect, init);
+    openCustomDatePicker(onSelect, init, start);
   }
+}
+
+// ── 삭제 확인 모달 (뒤로가기 = 취소: app.js closeTopPopup에서 이 모달만 닫음) ──
+function closeHolidayDelConfirm() {
+  const el = document.getElementById('holiday-del-confirm');
+  if (el) el.remove();
+}
+
+function _hdOpenDelConfirm(onOk) {
+  closeHolidayDelConfirm();
+  const ov = document.createElement('div');
+  ov.id = 'holiday-del-confirm';
+  // z-index 560: 공휴일 모달(550) 바로 위
+  ov.style.cssText = 'position:fixed;inset:0;z-index:560;background:rgba(0,0,0,0.55);display:flex;align-items:center;justify-content:center;';
+  ov.innerHTML = `
+    <div style="background:var(--bg-elevated);border-radius:16px;padding:26px 22px 18px;width:280px;max-width:86vw;display:flex;flex-direction:column;gap:16px;box-shadow:0 8px 32px rgba(0,0,0,0.5);font-family:var(--font-main);box-sizing:border-box;">
+      <div style="font-size:16px;font-weight:600;color:var(--text-primary);text-align:center;line-height:1.5;">이 공휴일을 삭제할까요?</div>
+      <div style="display:flex;gap:10px;">
+        <button type="button" data-act="cancel" style="flex:1;padding:11px;border-radius:10px;border:none;background:var(--bg-surface);color:var(--text-primary);font-size:15px;cursor:pointer;font-family:inherit;">취소</button>
+        <button type="button" data-act="ok" style="flex:1;padding:11px;border-radius:10px;border:none;background:var(--danger);color:#fff;font-size:15px;font-weight:600;cursor:pointer;font-family:inherit;">삭제</button>
+      </div>
+    </div>`;
+  ov.addEventListener('click', e => {
+    e.stopPropagation();
+    const b = e.target.closest('[data-act]');
+    if (e.target === ov || (b && b.dataset.act === 'cancel')) { closeHolidayDelConfirm(); return; }
+    if (b && b.dataset.act === 'ok') { closeHolidayDelConfirm(); onOk(); }
+  });
+  document.body.appendChild(ov);
 }
 
 // ── 모달 ──
 function closeHolidayModal() {
+  closeHolidayDelConfirm();
   const ov = document.getElementById('holiday-overlay');
   if (ov) ov.remove();
 }
 
 function openHolidayModal() {
   if (document.getElementById('holiday-overlay')) return;
-  const year  = _hdCurYear();
+  const curYear = _hdCurYear();
+  const years   = _hdYears();          // [작년, 올해, 내년]
+  let activeYear = curYear;
   const isPC  = document.body.classList.contains('pc-layout');
   const fs    = isPC ? '14px' : '16px';   // 모바일 16px: iOS 입력 시 화면 확대 방지
 
@@ -269,13 +313,18 @@ function openHolidayModal() {
       #holiday-box input[type="number"] { -moz-appearance:textfield; text-align:center; }
       #holiday-box .hd-del { width:${delW};height:38px;flex:0 0 ${delW};border:none;background:none;color:var(--text-muted);font-size:16px;cursor:pointer;border-radius:8px; }
       #holiday-box .hd-del:hover { color: var(--danger); }
+      #holiday-box .hd-tab { flex:1;height:34px;border-radius:9px;border:1px solid var(--border-light);background:none;color:var(--text-muted);font-size:14px;font-weight:600;cursor:pointer;font-family:var(--font-main); }
+      #holiday-box .hd-tab.active { background:var(--accent);border-color:var(--accent);color:#1a1a2e; }
     </style>
     <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
-      <div style="font-size:17px;font-weight:700;color:var(--text-primary);">🎌 ${year}년 공휴일</div>
+      <div style="font-size:17px;font-weight:700;color:var(--text-primary);">🎌 공휴일</div>
       <button id="holiday-close" style="font-size:18px;color:var(--text-muted);background:none;border:none;cursor:pointer;width:32px;height:32px;display:flex;align-items:center;justify-content:center;border-radius:50%;">✕</button>
     </div>
-    <div style="font-size:12px;color:var(--text-muted);margin-bottom:14px;line-height:1.5;">
+    <div style="font-size:12px;color:var(--text-muted);margin-bottom:10px;line-height:1.5;">
       일수는 시작일 포함 연속 일수예요. (비우면 1일)
+    </div>
+    <div id="holiday-tabs" style="display:flex;gap:6px;margin-bottom:12px;">
+      ${years.map(y => `<button type="button" class="hd-tab" data-year="${y}">${y}</button>`).join('')}
     </div>
     <div style="display:flex;gap:${gap};padding:0 2px 6px;font-size:11.5px;color:var(--text-muted);">
       <span style="flex:0 0 ${dateW};">날짜</span>
@@ -283,7 +332,9 @@ function openHolidayModal() {
       <span style="flex:0 0 ${daysW};text-align:center;">일수</span>
       <span style="flex:0 0 ${delW};"></span>
     </div>
-    <div id="holiday-rows" style="display:flex;flex-direction:column;gap:8px;overflow-y:auto;min-height:0;flex:1;padding:0 2px 2px;"></div>
+    <div id="holiday-rows" style="overflow-y:auto;min-height:0;flex:1;padding:0 2px 2px;">
+      ${years.map(y => `<div class="hd-year-list" data-year="${y}" style="display:none;flex-direction:column;gap:8px;"></div>`).join('')}
+    </div>
     <button id="holiday-add" style="margin-top:12px;height:40px;border-radius:10px;border:1px dashed var(--border-light);background:none;color:var(--accent);font-size:14px;font-weight:600;cursor:pointer;font-family:var(--font-main);">+ 추가</button>
     <div id="holiday-msg" style="min-height:18px;margin-top:8px;font-size:12.5px;color:var(--danger);text-align:center;"></div>
     <button id="holiday-save" style="margin-top:4px;height:44px;border-radius:12px;border:none;background:var(--accent);color:#1a1a2e;font-size:15px;font-weight:700;cursor:pointer;font-family:var(--font-main);">저장</button>
@@ -291,8 +342,18 @@ function openHolidayModal() {
 
   const rowsEl = box.querySelector('#holiday-rows');
   const msgEl  = box.querySelector('#holiday-msg');
+  const listOf = y => box.querySelector(`.hd-year-list[data-year="${y}"]`);
 
-  function addRow(item, focus) {
+  // 연도 탭 전환 (각 연도 목록은 그대로 유지, 보이는 것만 바꿈)
+  function showYear(y) {
+    activeYear = y;
+    box.querySelectorAll('.hd-tab').forEach(t => t.classList.toggle('active', Number(t.dataset.year) === y));
+    box.querySelectorAll('.hd-year-list').forEach(l => { l.style.display = Number(l.dataset.year) === y ? 'flex' : 'none'; });
+    rowsEl.scrollTop = 0;
+  }
+
+  function addRow(item, focus, year) {
+    const listEl = listOf(year);
     const row = document.createElement('div');
     row.className = 'hd-row';
     row.style.cssText = `display:flex;gap:${gap};align-items:center;`;
@@ -310,7 +371,7 @@ function openHolidayModal() {
       // 키보드가 올라와 있으면 내림 (달력 가림 방지)
       try { if (document.activeElement && document.activeElement.blur) document.activeElement.blur(); } catch (_) {}
       const cur = dateBtn.dataset.value || '';
-      _hdPickDate(cur, picked => {
+      _hdPickDate(cur, year, picked => {
         if (!picked.startsWith(year + '-')) {
           msgEl.textContent = `${year}년 날짜만 선택할 수 있어요.`;
           return;
@@ -326,30 +387,45 @@ function openHolidayModal() {
       row.querySelector('.hd-days').value = n > 1 ? n : '';
     }
     row.querySelector('.hd-del').addEventListener('click', () => {
-      row.remove();
-      if (!rowsEl.children.length) addRow(null, false);
+      const doDel = () => {
+        row.remove();
+        if (!listEl.children.length) addRow(null, false, year);
+      };
+      // 날짜·이름·일수 중 하나라도 입력된 줄만 확인 모달, 완전히 빈 줄은 바로 삭제
+      const hasData = !!(dateBtn.dataset.value || row.querySelector('.hd-name').value.trim() ||
+                         row.querySelector('.hd-days').value.trim());
+      if (hasData) _hdOpenDelConfirm(doDel);
+      else doDel();
     });
-    rowsEl.appendChild(row);
+    listEl.appendChild(row);
     if (focus) {
       // 새 줄로 스크롤만 (모바일에서 키보드가 바로 올라오지 않도록 포커스는 주지 않음)
       rowsEl.scrollTop = rowsEl.scrollHeight;
     }
   }
 
-  // 저장된 올해 목록 채우기 (없으면 빈 줄 1개)
-  const saved = _hdIsRegistered() ? [..._holidayItems].sort((a, b) => a.date.localeCompare(b.date)) : [];
-  if (saved.length) saved.forEach(it => addRow(it, false));
-  else addRow(null, false);
+  // 저장된 목록을 연도별로 채우기 (연도별로 없으면 빈 줄 1개)
+  const saved = [..._holidayItems].sort((a, b) => a.date.localeCompare(b.date));
+  years.forEach(y => {
+    const list = saved.filter(it => it.date.startsWith(y + '-'));
+    if (list.length) list.forEach(it => addRow(it, false, y));
+    else addRow(null, false, y);
+  });
+  showYear(curYear);
 
-  box.querySelector('#holiday-add').addEventListener('click', () => addRow(null, true));
+  box.querySelectorAll('.hd-tab').forEach(t => t.addEventListener('click', () => {
+    msgEl.textContent = '';
+    showYear(Number(t.dataset.year));
+  }));
+  box.querySelector('#holiday-add').addEventListener('click', () => addRow(null, true, activeYear));
   box.querySelector('#holiday-close').addEventListener('click', closeHolidayModal);
 
   const saveBtn = box.querySelector('#holiday-save');
   saveBtn.addEventListener('click', async () => {
     msgEl.textContent = '';
     const items = [];
-    let bad = false;
-    rowsEl.querySelectorAll('.hd-row').forEach(r => {
+    let badYear = null;
+    years.forEach(year => listOf(year).querySelectorAll('.hd-row').forEach(r => {
       const date = (r.querySelector('.hd-date').dataset.value || '').trim();
       const name = r.querySelector('.hd-name').value.trim();
       const daysRaw = r.querySelector('.hd-days').value.trim();
@@ -357,21 +433,26 @@ function openHolidayModal() {
       if (!date && !name && !daysRaw) return;           // 완전히 빈 줄은 무시
       if (!_hdValidDate(date) || !date.startsWith(year + '-')) {
         r.querySelector('.hd-date').style.borderColor = 'var(--danger)';
-        bad = true;
+        if (badYear === null) badYear = year;
         return;
       }
       items.push({ date, name, days: _hdClampDays(daysRaw) });
-    });
-    if (bad) { msgEl.textContent = `${year}년 날짜를 입력해 주세요.`; return; }
+    }));
+    if (badYear !== null) {
+      showYear(badYear);
+      msgEl.textContent = `${badYear}년 날짜를 입력해 주세요.`;
+      return;
+    }
     if (!AppState.isOnline || !navigator.onLine) { msgEl.textContent = '오프라인 상태에서는 저장할 수 없어요.'; return; }
 
     items.sort((a, b) => a.date.localeCompare(b.date));
     saveBtn.disabled = true;
     saveBtn.textContent = '저장 중…';
     try {
-      await _hdSaveServer(year, items);
-      _hdApplyState(year, items);
-      _hdSaveCache(year, items);
+      // 3년치(작년·올해·내년)만 저장 → 범위 밖 지난 데이터는 자연스럽게 정리됨
+      await _hdSaveServer(curYear, items);
+      _hdApplyState(curYear, items);
+      _hdSaveCache(curYear, items);
       refreshHolidayViews();
       closeHolidayModal();
     } catch (e) {

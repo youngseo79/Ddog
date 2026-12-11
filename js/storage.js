@@ -532,8 +532,8 @@ function _pickDateForStoragePc(storageId) {
 //   storage 관련 없이, 단순히 "예쁜 달력 띄우고 선택된 날짜를 콜백으로 돌려주는" 용도
 //   initialDate('YYYY-MM-DD')를 주면 그 날짜가 있는 달부터 열리고 그 날짜를 강조 표시.
 //   initialDate가 없으면 기존처럼 오늘이 있는 달부터 열림 (창고 탭 등 기존 호출 동작 유지).
-function openCustomDatePicker(onSelect, initialDate) {
-  _openStorageDatePicker(null, false, onSelect, initialDate);
+function openCustomDatePicker(onSelect, initialDate, startDate) {
+  _openStorageDatePicker(null, false, onSelect, initialDate, startDate);
 }
 
 // ── 공용 커스텀 달력 팝업 (모바일/PC 공통) ──
@@ -541,7 +541,8 @@ function openCustomDatePicker(onSelect, initialDate) {
 //   onSelect  가 있으면: 선택한 dateStr 로 콜백 호출 (일반 할일/주간에서 재사용용)
 //   initialDate (선택) : 시작 달 + 선택 날짜 강조
 //   모바일: 달력 위에서 좌우 스와이프로 이전 달/다음 달 이동 (메인 달력과 동일한 판정 기준)
-function _openStorageDatePicker(storageId, isPc, onSelect, initialDate) {
+//   startDate   (선택) : initialDate가 없을 때 시작 달만 지정 (강조 없음)
+function _openStorageDatePicker(storageId, isPc, onSelect, initialDate, startDate) {
   const existing = document.getElementById('storage-date-picker-popup');
   if (existing) existing.remove();
   document.getElementById('storage-date-picker-backdrop')?.remove();
@@ -555,6 +556,9 @@ function _openStorageDatePicker(storageId, isPc, onSelect, initialDate) {
   if (_validInit) {
     pickerYear  = parseInt(initialDate.slice(0, 4), 10);
     pickerMonth = parseInt(initialDate.slice(5, 7), 10);
+  } else if (typeof startDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(startDate)) {
+    pickerYear  = parseInt(startDate.slice(0, 4), 10);
+    pickerMonth = parseInt(startDate.slice(5, 7), 10);
   }
   const highlightDate = _validInit ? initialDate : null;
 

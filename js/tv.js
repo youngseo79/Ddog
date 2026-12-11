@@ -904,6 +904,7 @@ const TvEng = (function () {
 /* ---------- TV 본체 ---------- */
 const TvBox = {
   LS: 'ddog_tv',
+  LINK_URL: 'https://denzel0304.github.io/Softs707/meong.html',   // 켜진 화면 클릭 시 새 탭으로 열 주소
   RATIO: 0.66,       // TV 전체 높이 / 너비 (tv.css: 너비 100em · 높이 66em)
   MAX_W: 560,        // 너무 커지지 않게
   PLAY_MIN: 230,     // 이 너비 미만이면 숨김
@@ -955,7 +956,14 @@ const TvBox = {
 
     el.addEventListener('click', (e) => {
       const b = e.target.closest('[data-tv]');
-      if (!b) return;
+      if (!b) {
+        // 화면 클릭: 전원이 켜져 있을 때만 같은 브라우저의 새 탭으로 열기
+        if (e.target.closest('.tv-scr') && this.power && this.fit === 'play') {
+          e.stopPropagation();
+          window.open(this.LINK_URL, '_blank', 'noopener');
+        }
+        return;
+      }
       e.stopPropagation();
       if (b.disabled || this.fit !== 'play') return;
       if (b.dataset.tv === 'pwr') this.toggle();
@@ -1021,6 +1029,7 @@ const TvBox = {
     if (!this.el) return;
     const on = this.fit === 'play' && this.power;
     this.el.classList.toggle('on', on);
+    if (this.scr) this.scr.style.cursor = on ? 'pointer' : '';   // 켜져 있을 때만 화면 클릭 가능 표시
     if (on && this.el.isConnected && !document.hidden && !this._covered()) this._start(); else this._stop();
   },
   _start() {

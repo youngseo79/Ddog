@@ -292,6 +292,7 @@ function hasOpenPopup() {
   if (document.getElementById('bucket-modal-overlay')) return true;
   if (document.getElementById('theme-sheet')) return true;
   if (document.getElementById('stats-overlay')) return true;
+  if (document.getElementById('holiday-del-confirm')) return true;
   if (document.getElementById('holiday-overlay')) return true;
   // ── 창고 탭 전용 팝업들 (storage.js가 동적 생성) ──
   if (document.getElementById('storage-action-popup')) return true;
@@ -361,6 +362,13 @@ function closeTopPopup() {
   if (pcDatePicker) {
     pcDatePicker.remove();
     document.getElementById('pc-date-picker-backdrop')?.remove();
+    return;
+  }
+  // 공휴일 삭제 확인 모달: 공휴일 모달보다 위층 → 이 모달만 닫고 공휴일 모달은 유지
+  const holidayDelConfirm = document.getElementById('holiday-del-confirm');
+  if (holidayDelConfirm) {
+    if (typeof closeHolidayDelConfirm === 'function') closeHolidayDelConfirm();
+    else holidayDelConfirm.remove();
     return;
   }
   // 공휴일 모달: 그 위에 뜬 디자인 달력(위 두 분기)이 먼저 닫힌 뒤에 닫힘
